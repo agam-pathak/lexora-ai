@@ -10,7 +10,7 @@ Lexora AI is a Next.js 16 document intelligence workspace built around a retriev
 - `react-pdf` for document viewing
 - `pdf-parse` for PDF text extraction
 - Groq embeddings when available, with local hashed embedding fallback
-- Groq chat completions with `openai/gpt-oss-20b` by default (overridable with `GROQ_CHAT_MODEL`)
+- Groq chat completions with `openai/gpt-oss-120b` by default (overridable with `GROQ_CHAT_MODEL`, falling back to `openai/gpt-oss-20b`)
 - Supabase-backed users, document metadata, conversations, and pgvector chunk search when configured
 - Local filesystem vector index stored under `.lexora/`
 - Signed httpOnly sessions, with user persistence optionally backed by Supabase
@@ -35,7 +35,7 @@ Create `.env.local` from `.env.example` and set:
 
 ```bash
 GROQ_API_KEY=your_groq_api_key
-GROQ_CHAT_MODEL=openai/gpt-oss-20b
+GROQ_CHAT_MODEL=openai/gpt-oss-120b
 GROQ_EMBEDDING_MODEL=nomic-embed-text-v1_5
 LEXORA_EMBEDDINGS_PROVIDER=auto
 LEXORA_AUTH_SECRET=change-this-to-a-long-random-secret

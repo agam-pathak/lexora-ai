@@ -1,8 +1,9 @@
 import Groq from "groq-sdk";
 
+export const DEFAULT_CHAT_MODEL = "openai/gpt-oss-120b";
+export const FALLBACK_CHAT_MODEL = "openai/gpt-oss-20b";
 export const CHAT_MODEL =
-  process.env.GROQ_CHAT_MODEL?.trim() || "llama-3.3-70b-versatile";
-export const FALLBACK_CHAT_MODEL = "llama-3.1-8b-instant";
+  process.env.GROQ_CHAT_MODEL?.trim() || DEFAULT_CHAT_MODEL;
 export const GROQ_EMBEDDING_MODEL =
   process.env.GROQ_EMBEDDING_MODEL ?? "nomic-embed-text-v1_5";
 export const LOCAL_EMBEDDING_MODEL = "local-hash-v1";
@@ -178,6 +179,95 @@ function embedTextsLocally(texts: string[]): EmbedTextsResult {
     embeddings: texts.map((text) => createLocalEmbedding(text)),
     model: LOCAL_EMBEDDING_MODEL,
   };
+}
+
+export function isUnavailableModelError(error: unknown) {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
+  const rawError =
+    "error" in error && error.error && typeof error.error === "object"
+      ? error.error
+      : null;
+  const nestedError =
+    rawError &&
+    "error" in rawError &&
+    rawError.error &&
+    typeof rawError.error === "object"
+      ? rawError.error
+      : rawError;
+  const code =
+    nestedError &&
+    "code" in nestedError &&
+    typeof nestedError.code === "string"
+      ? nestedError.code.toLowerCase()
+      : "";
+  const message = [
+    error instanceof Error ? error.message : "",
+    nestedError &&
+    "message" in nestedError &&
+    typeof nestedError.message === "string"
+      ? nestedError.message
+      : "",
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  return (
+    ("status" in error && error.status === 404) ||
+    code === "model_not_found" ||
+    code === "model_decommissioned" ||
+    (message.includes("model") &&
+      (message.includes("does not exist") ||
+        message.includes("do not have access") ||
+        message.includes("decommissioned") ||
+        message.includes("deprecated") ||
+        message.includes("not found") ||
+        message.includes("not supported")))
+  );
+}
+
+export function getChatModelCandidates() {
+  const seen = new Set<string>();
+  const candidates: string[] = [];
+
+  for (const model of [CHAT_MODEL, DEFAULT_CHAT_MODEL, FALLBACK_CHAT_MODEL]) {
+    const trimmed = model.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      candidates.push(trimmed);
+    }
+  }
+
+  return candidates;
+}
+
+export async function withChatModelFallback<T>(
+  run: (model: string) => Promise<T>,
+  label = "Groq",
+): Promise<T> {
+  const candidates = getChatModelCandidates();
+
+  for (let index = 0; index < candidates.length; index += 1) {
+    const model = candidates[index];
+
+    try {
+      return await run(model);
+    } catch (error) {
+      const nextModel = candidates[index + 1];
+
+      if (!nextModel || !isUnavailableModelError(error)) {
+        throw error;
+      }
+
+      console.warn(
+        `${label} model "${model}" is unavailable; retrying with "${nextModel}".`,
+      );
+    }
+  }
+
+  throw new Error("No Groq chat models are configured.");
 }
 
 export function getGroqClient() {

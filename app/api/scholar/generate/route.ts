@@ -13,11 +13,7 @@
 import { NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
-import {
-  CHAT_MODEL,
-  FALLBACK_CHAT_MODEL,
-  getGroqClient,
-} from "@/lib/embeddings";
+import { getGroqClient, withChatModelFallback } from "@/lib/embeddings";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   GenerateAssessmentRequestSchema,
@@ -40,39 +36,6 @@ const SCHOLAR_RATE_LIMIT = {
   maxRequests: 10,
   windowMs: 60_000,
 } as const;
-
-function isUnavailableModelError(error: unknown) {
-  if (!error || typeof error !== "object") {
-    return false;
-  }
-
-  const responseError =
-    "error" in error && error.error && typeof error.error === "object"
-      ? error.error
-      : null;
-  const code =
-    responseError &&
-    "code" in responseError &&
-    typeof responseError.code === "string"
-      ? responseError.code
-      : "";
-  const message =
-    error instanceof Error
-      ? error.message.toLowerCase()
-      : responseError &&
-          "message" in responseError &&
-          typeof responseError.message === "string"
-        ? responseError.message.toLowerCase()
-        : "";
-
-  return (
-    ("status" in error && error.status === 404) ||
-    code === "model_not_found" ||
-    (message.includes("model") &&
-      (message.includes("does not exist") ||
-        message.includes("do not have access")))
-  );
-}
 
 export async function POST(request: Request) {
   try {
@@ -166,35 +129,17 @@ export async function POST(request: Request) {
       },
     ];
 
-    let completion;
-
-    try {
-      completion = await groq.chat.completions.create({
-        model: CHAT_MODEL,
-        temperature: 0.7,
-        max_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages,
-      });
-    } catch (modelError) {
-      if (
-        CHAT_MODEL === FALLBACK_CHAT_MODEL ||
-        !isUnavailableModelError(modelError)
-      ) {
-        throw modelError;
-      }
-
-      console.warn(
-        `Scholar Groq model "${CHAT_MODEL}" is unavailable; retrying with "${FALLBACK_CHAT_MODEL}".`,
-      );
-      completion = await groq.chat.completions.create({
-        model: FALLBACK_CHAT_MODEL,
-        temperature: 0.7,
-        max_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages,
-      });
-    }
+    const completion = await withChatModelFallback(
+      (model) =>
+        groq.chat.completions.create({
+          model,
+          temperature: 0.7,
+          max_completion_tokens: 16384,
+          response_format: { type: "json_object" },
+          messages,
+        }),
+      "Scholar Groq",
+    );
 
     const rawContent = completion.choices[0]?.message?.content;
 

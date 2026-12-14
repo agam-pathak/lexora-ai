@@ -9,7 +9,7 @@ import {
   summarizeConversation,
   updateConversationMetadata,
 } from "@/lib/conversations";
-import { CHAT_MODEL, getGroqClient } from "@/lib/embeddings";
+import { getGroqClient, withChatModelFallback } from "@/lib/embeddings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -182,21 +182,23 @@ export async function POST(request: Request, { params }: RouteContext) {
 
       try {
         const groq = getGroqClient();
-        const completion = await groq.chat.completions.create({
-          model: CHAT_MODEL,
-          temperature: 0.2,
-          messages: [
-            {
-              role: "system",
-              content:
-                "Summarize the conversation in crisp markdown bullets with sections for key questions, findings, and open follow-ups.",
-            },
-            {
-              role: "user",
-              content: transcript,
-            },
-          ],
-        });
+        const completion = await withChatModelFallback((model) =>
+          groq.chat.completions.create({
+            model,
+            temperature: 0.2,
+            messages: [
+              {
+                role: "system",
+                content:
+                  "Summarize the conversation in crisp markdown bullets with sections for key questions, findings, and open follow-ups.",
+              },
+              {
+                role: "user",
+                content: transcript,
+              },
+            ],
+          }),
+        );
 
         summary =
           completion.choices[0]?.message?.content?.trim() || summary;
