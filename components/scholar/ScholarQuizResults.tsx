@@ -12,12 +12,14 @@ import {
   ChevronDown,
   ChevronUp,
   TrendingUp,
+  Zap,
 } from "lucide-react";
 import { useState } from "react"; // Force TS refresh
 
 import type {
   ScholarMockSession,
   ScholarQuestionLog,
+  ScholarDrillPrefill,
   ExamCategory,
 } from "@/lib/scholar/types";
 import { EXAM_LABELS } from "@/lib/scholar/types";
@@ -29,6 +31,7 @@ type QuizResultsProps = {
   questions: ScholarQuestionLog[];
   selectedExam: ExamCategory;
   onReturnToSetup: () => void;
+  onDrillWeakness?: (prefill: ScholarDrillPrefill) => void;
 };
 
 function formatTime(seconds: number) {
@@ -59,6 +62,7 @@ export default function ScholarQuizResults({
   questions,
   selectedExam,
   onReturnToSetup,
+  onDrillWeakness,
 }: QuizResultsProps) {
   const { addToast } = useToast();
   const [expandedQuestion, setExpandedQuestion] = useState<number | null>(null);
@@ -95,6 +99,17 @@ export default function ScholarQuizResults({
   const displayedQuestions = showAllQuestions
     ? questions
     : questions.slice(0, 5);
+
+  // Pick weakest subject/topic from wrong answers for 1-click remediation
+  const weakestQuestion = questions.find((q) => q.isCorrect === false) ?? null;
+  let weakestSubject: { subject: string; accuracy: number } | null = null;
+  for (const [subj, stats] of subjectMap.entries()) {
+    const attempted = stats.total - stats.skipped;
+    const acc = attempted > 0 ? Math.round((stats.correct / attempted) * 100) : 0;
+    if (stats.wrong > 0 && (!weakestSubject || acc < weakestSubject.accuracy)) {
+      weakestSubject = { subject: subj, accuracy: acc };
+    }
+  }
 
   return (
     <div className="reveal-rise">
@@ -351,9 +366,15 @@ export default function ScholarQuizResults({
 
                         <div className="mb-3 flex flex-col gap-1.5">
                           {(q.options as Array<{ key: string; text?: string; left?: string; right?: string }>).map((opt) => {
-                            const isCorrect =
-                              q.correctAnswer.includes(opt.key);
-                            const isUserAnswer = q.userAnswer === opt.key;
+                            const correctKeys = q.correctAnswer
+                              .split(",")
+                              .map((k) => k.trim());
+                            const userKeys = (q.userAnswer ?? "")
+                              .split(",")
+                              .map((k) => k.trim())
+                              .filter(Boolean);
+                            const isCorrect = correctKeys.includes(opt.key);
+                            const isUserAnswer = userKeys.includes(opt.key);
 
                             return (
                               <div
@@ -417,6 +438,25 @@ export default function ScholarQuizResults({
 
       {/* ── Actions ── */}
       <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+        {onDrillWeakness && weakestSubject && (
+          <button
+            type="button"
+            onClick={() =>
+              onDrillWeakness({
+                examType: selectedExam,
+                subject: weakestSubject.subject,
+                topic: weakestQuestion?.topicTag ?? undefined,
+                difficulty: weakestSubject.accuracy < 50 ? "easy" : "medium",
+                reason: `${weakestSubject.accuracy}% in this assessment`,
+              })
+            }
+            className="flex items-center gap-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-6 py-4 text-sm font-bold text-amber-200 transition hover:-translate-y-0.5 hover:bg-amber-500/20"
+            id="scholar-drill-results-btn"
+          >
+            <Zap className="h-4 w-4" />
+            Drill {weakestSubject.subject}
+          </button>
+        )}
         <button
           type="button"
           onClick={onReturnToSetup}

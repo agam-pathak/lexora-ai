@@ -83,7 +83,7 @@ export default function PDFViewer({
   const [showThumbnails, setShowThumbnails] = useState(true);
 
   useEffect(() => {
-    pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/legacy/build/pdf.worker.min.mjs`;
+    pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
   }, []);
 
   useEffect(() => {

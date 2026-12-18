@@ -1,13 +1,24 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Sparkles, BookOpen, Target, Gauge } from "lucide-react";
+import {
+  Sparkles,
+  BookOpen,
+  Target,
+  Gauge,
+  Clock,
+  ShieldCheck,
+  GraduationCap,
+  X,
+  Zap,
+} from "lucide-react";
 
 import ScholarThinking from "./ScholarThinking"; // Force TS refresh
 
 import {
   type ExamCategory,
   type GeneratedQuestion,
+  type ScholarDrillPrefill,
   type ScholarMockSession,
   EXAM_LABELS,
   DIFFICULTY_LEVELS,
@@ -87,14 +98,20 @@ const EXAM_SUBJECTS: Record<ExamCategory, string[]> = {
 
 type QuizGeneratorProps = {
   selectedExam: ExamCategory;
+  drillPrefill?: ScholarDrillPrefill | null;
+  onClearDrill?: () => void;
   onGenerated: (
     session: ScholarMockSession,
     questions: GeneratedQuestion[],
   ) => void;
 };
 
+type ExamMode = "tutor" | "timed";
+
 export default function ScholarQuizGenerator({
   selectedExam,
+  drillPrefill = null,
+  onClearDrill,
   onGenerated,
 }: QuizGeneratorProps) {
   const { addToast } = useToast();
@@ -104,17 +121,43 @@ export default function ScholarQuizGenerator({
   const [difficulty, setDifficulty] = useState<
     (typeof DIFFICULTY_LEVELS)[number]
   >("medium");
+  const [examMode, setExamMode] = useState<ExamMode>("tutor");
+  const [secsPerQuestion, setSecsPerQuestion] = useState<60 | 90 | 120>(60);
 
   // Reset internal state when exam changes
   useEffect(() => {
+    if (drillPrefill && (!drillPrefill.examType || drillPrefill.examType === selectedExam)) {
+      return;
+    }
     setSubject("");
     setTopic("");
     setError(null);
-  }, [selectedExam]);
+  }, [drillPrefill, selectedExam]);
+
+  // Apply weak-topic drill prefill when triggered from Analytics or Results
+  useEffect(() => {
+    if (!drillPrefill) return;
+    if (drillPrefill.examType && drillPrefill.examType !== selectedExam) {
+      return;
+    }
+    setSubject(drillPrefill.subject);
+    setTopic(drillPrefill.topic ?? "");
+    if (drillPrefill.difficulty) {
+      setDifficulty(drillPrefill.difficulty);
+    }
+    setError(null);
+  }, [drillPrefill, selectedExam]);
+
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const subjects = EXAM_SUBJECTS[selectedExam];
+  const defaultSubjects = EXAM_SUBJECTS[selectedExam];
+  const subjects =
+    subject && !defaultSubjects.includes(subject)
+      ? [subject, ...defaultSubjects]
+      : defaultSubjects;
+  const computedTimeLimitSecs =
+    examMode === "timed" ? questionCount * secsPerQuestion : null;
 
   async function handleGenerate() {
     if (!subject) {
@@ -135,6 +178,7 @@ export default function ScholarQuizGenerator({
           topic: topic || undefined,
           questionCount,
           difficulty,
+          timeLimitSecs: computedTimeLimitSecs,
         }),
       });
 
@@ -145,6 +189,7 @@ export default function ScholarQuizGenerator({
 
       const data = await response.json();
       addToast(`${EXAM_LABELS[selectedExam]} assessment generated successfully.`, "success");
+      onClearDrill?.();
       onGenerated(data.session, data.questions);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "An unexpected error occurred.";
@@ -169,6 +214,34 @@ export default function ScholarQuizGenerator({
     <div className="grid gap-6 lg:grid-cols-3">
       {/* ── Subject Selection ── */}
       <div className="lg:col-span-2">
+        {drillPrefill && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/[0.08] px-4 py-3">
+            <div className="flex items-center gap-2.5 text-xs">
+              <Zap className="h-4 w-4 shrink-0 text-amber-300" />
+              <span className="text-amber-100">
+                <strong className="font-bold">Targeted Drill:</strong>{" "}
+                {drillPrefill.subject}
+                {drillPrefill.topic ? ` — ${drillPrefill.topic}` : ""}
+                {drillPrefill.reason ? ` (${drillPrefill.reason})` : ""}
+              </span>
+            </div>
+            {onClearDrill && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClearDrill();
+                  setSubject("");
+                  setTopic("");
+                }}
+                className="rounded-lg p-1 text-amber-300/80 transition hover:bg-amber-500/15 hover:text-amber-100"
+                aria-label="Clear targeted drill"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="rounded-3xl border border-white/[0.08] bg-white/[0.025] p-6 backdrop-blur-xl">
           <div className="mb-5 flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/10 text-amber-300">
@@ -295,6 +368,80 @@ export default function ScholarQuizGenerator({
               );
             })}
           </div>
+        </div>
+
+        {/* Assessment Mode */}
+        <div className="rounded-3xl border border-white/[0.08] bg-white/[0.025] p-5 backdrop-blur-xl">
+          <div className="mb-4 flex items-center gap-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-400/10 text-cyan-300">
+              <Clock className="h-4 w-4" />
+            </div>
+            <span className="text-xs font-bold text-white">Assessment Mode</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setExamMode("tutor")}
+              className={`flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                examMode === "tutor"
+                  ? "border-amber-400/30 bg-amber-500/10 text-amber-200"
+                  : "border-white/[0.06] bg-white/[0.02] text-slate-400 hover:bg-white/[0.04] hover:text-white"
+              }`}
+              id="scholar-mode-tutor"
+            >
+              <span className="flex items-center gap-1.5 text-xs font-bold">
+                <GraduationCap className="h-3.5 w-3.5" />
+                Tutor
+              </span>
+              <span className="text-[10px] opacity-75">Untimed · Instant help</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setExamMode("timed")}
+              className={`flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                examMode === "timed"
+                  ? "border-cyan-400/30 bg-cyan-500/10 text-cyan-200"
+                  : "border-white/[0.06] bg-white/[0.02] text-slate-400 hover:bg-white/[0.04] hover:text-white"
+              }`}
+              id="scholar-mode-timed"
+            >
+              <span className="flex items-center gap-1.5 text-xs font-bold">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Timed Exam
+              </span>
+              <span className="text-[10px] opacity-75">Countdown · Real test</span>
+            </button>
+          </div>
+
+          {examMode === "timed" && (
+            <div className="mt-3 border-t border-white/[0.06] pt-3">
+              <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
+                <span>Pace</span>
+                <span className="font-mono font-bold text-cyan-300">
+                  {Math.round((questionCount * secsPerQuestion) / 60)} min total
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {([60, 90, 120] as const).map((pace) => (
+                  <button
+                    key={pace}
+                    type="button"
+                    onClick={() => setSecsPerQuestion(pace)}
+                    className={`flex-1 rounded-lg py-1.5 text-[11px] font-bold transition-all ${
+                      secsPerQuestion === pace
+                        ? "border border-cyan-400/30 bg-cyan-500/10 text-cyan-200"
+                        : "border border-white/[0.06] bg-white/[0.02] text-slate-400 hover:text-white"
+                    }`}
+                    id={`scholar-pace-${pace}`}
+                  >
+                    {pace === 60 ? "1m/Q" : pace === 90 ? "1.5m/Q" : "2m/Q"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Generate Button */}

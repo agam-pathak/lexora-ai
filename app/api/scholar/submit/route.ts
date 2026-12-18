@@ -49,8 +49,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const { sessionId, questionNumber, userAnswer, timeSpentSecs } =
-      parseResult.data;
+    const {
+      sessionId,
+      questionNumber,
+      userAnswer,
+      timeSpentSecs,
+      sessionElapsedSecs,
+    } = parseResult.data;
 
     // ── 3. Verify session ownership ────────────────────────────────────
     const mockSession = await getScholarSession(session.userId, sessionId);
@@ -82,6 +87,7 @@ export async function POST(request: Request) {
     const updatedSession = await updateSessionAggregates(
       sessionId,
       session.userId,
+      sessionElapsedSecs,
     );
 
     // ── 6. Return response ─────────────────────────────────────────────

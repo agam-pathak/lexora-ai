@@ -14,6 +14,7 @@ import type {
   ScholarQuestionLog,
   GeneratedQuestion,
   SessionAnalytics,
+  TopicAnalytics,
   PerformanceTrend,
   SessionStatus,
 } from "./types";
@@ -160,6 +161,7 @@ export async function createMockSession(params: {
   totalQuestions: number;
   subjectScope: string;
   difficulty: string;
+  timeLimitSecs?: number | null;
 }): Promise<ScholarMockSession> {
   const supabase = getClient();
   const marking = EXAM_MARKING_SCHEMES[params.examCategory];
@@ -174,6 +176,7 @@ export async function createMockSession(params: {
       max_score: params.totalQuestions * marking.correctMarks,
       subject_scope: params.subjectScope,
       difficulty: params.difficulty,
+      time_limit_secs: params.timeLimitSecs ?? null,
       status: "in_progress" as SessionStatus,
     })
     .select("*")
@@ -203,6 +206,7 @@ export async function getSession(
 export async function updateSessionAggregates(
   sessionId: string,
   userId: string,
+  timeSpentSecs?: number,
 ): Promise<ScholarMockSession> {
   const supabase = getClient();
 
@@ -230,13 +234,38 @@ export async function updateSessionAggregates(
     { correctAnswers: 0, wrongAnswers: 0, skipped: 0, scoreObtained: 0 },
   );
 
+  const updatePayload: Record<string, unknown> = {
+    correct_answers: aggregates.correctAnswers,
+    wrong_answers: aggregates.wrongAnswers,
+    skipped: aggregates.skipped,
+    score_obtained: aggregates.scoreObtained,
+  };
+
+  if (typeof timeSpentSecs === "number" && timeSpentSecs >= 0) {
+    updatePayload.time_spent_secs = Math.trunc(timeSpentSecs);
+  }
+
+  const { data, error } = await supabase
+    .from(SCHOLAR_TABLES.sessions)
+    .update(updatePayload)
+    .eq("id", sessionId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error) throw error;
+  return fromSessionRow(data as SessionRow);
+}
+
+export async function abandonSession(
+  sessionId: string,
+  userId: string,
+): Promise<ScholarMockSession> {
+  const supabase = getClient();
   const { data, error } = await supabase
     .from(SCHOLAR_TABLES.sessions)
     .update({
-      correct_answers: aggregates.correctAnswers,
-      wrong_answers: aggregates.wrongAnswers,
-      skipped: aggregates.skipped,
-      score_obtained: aggregates.scoreObtained,
+      status: "abandoned" as SessionStatus,
     })
     .eq("id", sessionId)
     .eq("user_id", userId)
@@ -276,6 +305,7 @@ export async function getUserSessions(
   userId: string,
   examCategory?: ExamCategory,
   limit = 20,
+  status?: SessionStatus,
 ): Promise<ScholarMockSession[]> {
   const supabase = getClient();
   let query = supabase
@@ -287,6 +317,10 @@ export async function getUserSessions(
 
   if (examCategory) {
     query = query.eq("exam_category", examCategory);
+  }
+
+  if (status) {
+    query = query.eq("status", status);
   }
 
   const { data, error } = await query;
@@ -450,6 +484,94 @@ export async function getWeakSubjects(
       accuracyPct: Number(row.accuracy_pct),
     }),
   );
+}
+
+export async function getWeakTopics(
+  userId: string,
+  examCategory: ExamCategory,
+  limit = 8,
+): Promise<TopicAnalytics[]> {
+  const supabase = getClient();
+
+  const { data, error } = await supabase
+    .from(SCHOLAR_TABLES.questionLogs)
+    .select("subject_tag, topic_tag, is_correct, is_skipped, time_spent_secs")
+    .eq("user_id", userId)
+    .eq("exam_category", examCategory)
+    .not("topic_tag", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(500);
+
+  if (error) throw error;
+
+  const grouped = new Map<
+    string,
+    {
+      subjectTag: string;
+      topicTag: string;
+      totalQuestions: number;
+      correct: number;
+      wrong: number;
+      skipped: number;
+      totalTimeSecs: number;
+    }
+  >();
+
+  for (const row of data ?? []) {
+    const topicTag = typeof row.topic_tag === "string" ? row.topic_tag.trim() : "";
+    if (!topicTag) continue;
+
+    const subjectTag = String(row.subject_tag);
+    const key = `${subjectTag}:::${topicTag.toLowerCase()}`;
+    const entry = grouped.get(key) ?? {
+      subjectTag,
+      topicTag,
+      totalQuestions: 0,
+      correct: 0,
+      wrong: 0,
+      skipped: 0,
+      totalTimeSecs: 0,
+    };
+
+    entry.totalQuestions += 1;
+    entry.totalTimeSecs += Number(row.time_spent_secs ?? 0);
+    if (row.is_skipped) {
+      entry.skipped += 1;
+    } else if (row.is_correct === true) {
+      entry.correct += 1;
+    } else if (row.is_correct === false) {
+      entry.wrong += 1;
+    }
+    grouped.set(key, entry);
+  }
+
+  return [...grouped.values()]
+    .filter((entry) => entry.correct + entry.wrong > 0)
+    .map((entry) => {
+      const attempted = entry.correct + entry.wrong;
+      const accuracyPct =
+        attempted > 0 ? Math.round((entry.correct / attempted) * 10000) / 100 : 0;
+      return {
+        subjectTag: entry.subjectTag,
+        topicTag: entry.topicTag,
+        totalQuestions: entry.totalQuestions,
+        correct: entry.correct,
+        wrong: entry.wrong,
+        skipped: entry.skipped,
+        accuracyPct,
+        avgTimeSpentSecs:
+          entry.totalQuestions > 0
+            ? Math.round(entry.totalTimeSecs / entry.totalQuestions)
+            : 0,
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.accuracyPct - right.accuracyPct ||
+        right.wrong - left.wrong ||
+        right.totalQuestions - left.totalQuestions,
+    )
+    .slice(0, Math.max(limit, 1));
 }
 
 export async function getPerformanceTrend(

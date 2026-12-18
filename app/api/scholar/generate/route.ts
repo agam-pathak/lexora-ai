@@ -87,6 +87,7 @@ export async function POST(request: Request) {
       topic,
       questionCount,
       difficulty,
+      timeLimitSecs,
     } = parseResult.data;
 
     // ── 4. (Future) Vector Context Retrieval ───────────────────────────
@@ -193,6 +194,7 @@ export async function POST(request: Request) {
       totalQuestions: questions.length,
       subjectScope: subject,
       difficulty,
+      timeLimitSecs: timeLimitSecs ?? null,
     });
 
     await insertQuestionLogs(

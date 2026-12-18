@@ -17,12 +17,17 @@ import {
   Flame,
   Zap,
   Brain,
+  Play,
+  Eye,
+  ArrowRight,
 } from "lucide-react";
 
 import type {
   ExamCategory,
   SessionAnalytics,
+  TopicAnalytics,
   PerformanceTrend,
+  ScholarDrillPrefill,
   ScholarMockSession,
 } from "@/lib/scholar/types";
 import { EXAM_LABELS } from "@/lib/scholar/types";
@@ -37,12 +42,15 @@ type AnalyticsData = {
     totalTimeSpentSecs: number;
   };
   weakSubjects: SessionAnalytics[];
+  weakTopics?: TopicAnalytics[];
   performanceTrend: PerformanceTrend[];
   recentSessions: ScholarMockSession[];
 };
 
 type AnalyticsDashboardProps = {
   selectedExam: ExamCategory;
+  onResumeSession?: (sessionId: string) => void;
+  onStartDrill?: (prefill: ScholarDrillPrefill) => void;
 };
 
 function formatTime(seconds: number) {
@@ -76,6 +84,8 @@ function getStrengthLabel(accuracy: number) {
 
 export default function AnalyticsDashboard({
   selectedExam,
+  onResumeSession,
+  onStartDrill,
 }: AnalyticsDashboardProps) {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -136,7 +146,11 @@ export default function AnalyticsDashboard({
     );
   }
 
-  if (!data || data.summary.totalSessions === 0) {
+  const hasInProgressSessions = Boolean(
+    data?.recentSessions.some((s) => s.status === "in_progress"),
+  );
+
+  if (!data || (data.summary.totalSessions === 0 && !hasInProgressSessions)) {
     return (
       <div className="flex min-h-[40vh] flex-col items-center justify-center gap-4">
         <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-white/[0.03] ring-1 ring-white/[0.06]">
@@ -154,7 +168,13 @@ export default function AnalyticsDashboard({
     );
   }
 
-  const { summary, weakSubjects, performanceTrend, recentSessions } = data;
+  const {
+    summary,
+    weakSubjects,
+    weakTopics = [],
+    performanceTrend,
+    recentSessions,
+  } = data;
 
   const trendDirection =
     performanceTrend.length >= 2
@@ -185,15 +205,38 @@ export default function AnalyticsDashboard({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void fetchAnalytics()}
-          className="flex items-center gap-2 rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-2.5 text-xs font-bold text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
-          id="scholar-refresh-analytics"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          {worstSubject && onStartDrill && (
+            <button
+              type="button"
+              onClick={() =>
+                onStartDrill({
+                  examType: selectedExam,
+                  subject: worstSubject.subjectTag,
+                  topic: weakTopics[0]?.subjectTag === worstSubject.subjectTag
+                    ? weakTopics[0].topicTag
+                    : undefined,
+                  difficulty: worstSubject.accuracyPct < 50 ? "easy" : "medium",
+                  reason: `${worstSubject.accuracyPct}% accuracy`,
+                })
+              }
+              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg transition hover:brightness-110"
+              id="scholar-drill-weakest-btn"
+            >
+              <Zap className="h-3.5 w-3.5" />
+              Drill Weakest Area
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void fetchAnalytics()}
+            className="flex items-center gap-2 rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-2.5 text-xs font-bold text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+            id="scholar-refresh-analytics"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
@@ -392,7 +435,7 @@ export default function AnalyticsDashboard({
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-2">
                           <StrengthIcon
                             className={`h-3 w-3 ${strength.color}`}
                           />
@@ -401,6 +444,23 @@ export default function AnalyticsDashboard({
                           >
                             {subject.accuracyPct}%
                           </span>
+                          {onStartDrill && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onStartDrill({
+                                  examType: selectedExam,
+                                  subject: subject.subjectTag,
+                                  difficulty:
+                                    subject.accuracyPct < 50 ? "easy" : "medium",
+                                  reason: `${subject.accuracyPct}% accuracy`,
+                                })
+                              }
+                              className="rounded-md border border-amber-400/20 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-200 transition hover:bg-amber-500/20"
+                            >
+                              Drill
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -464,6 +524,54 @@ export default function AnalyticsDashboard({
                 </div>
               </div>
             )}
+
+            {weakTopics.length > 0 && (
+              <div className="mt-5 rounded-2xl border border-white/[0.06] bg-white/[0.015] p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">
+                    Weakest Topics
+                  </p>
+                  <span className="text-[10px] text-slate-600">
+                    Click to drill
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {weakTopics.slice(0, 4).map((t) => (
+                    <div
+                      key={`${t.subjectTag}-${t.topicTag}`}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.05] bg-white/[0.02] px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-slate-200">
+                          {t.topicTag}
+                        </p>
+                        <p className="truncate text-[10px] text-slate-500">
+                          {t.subjectTag} • {t.accuracyPct}% • {t.avgTimeSpentSecs}s/Q
+                        </p>
+                      </div>
+                      {onStartDrill && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onStartDrill({
+                              examType: selectedExam,
+                              subject: t.subjectTag,
+                              topic: t.topicTag,
+                              difficulty: t.accuracyPct < 50 ? "easy" : "medium",
+                              reason: `${t.accuracyPct}% topic accuracy`,
+                            })
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/20 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-200 transition hover:bg-amber-500/20"
+                        >
+                          Drill
+                          <ArrowRight className="h-2.5 w-2.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -498,6 +606,9 @@ export default function AnalyticsDashboard({
                     <th className="hidden pb-3 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500 lg:table-cell">
                       Status
                     </th>
+                    <th className="pb-3 text-right text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">
+                      Action
+                    </th>
                   </tr>
                 </thead>
 
@@ -517,6 +628,7 @@ export default function AnalyticsDashboard({
                             month: "short",
                             year: "numeric",
                           })}
+                          {s.timeLimitSecs ? " • Timed" : ""}
                         </p>
                       </td>
                       <td className="py-3 pr-4">
@@ -560,6 +672,31 @@ export default function AnalyticsDashboard({
                         >
                           {s.status.replace("_", " ")}
                         </span>
+                      </td>
+                      <td className="py-3 text-right">
+                        {onResumeSession && s.status !== "abandoned" && (
+                          <button
+                            type="button"
+                            onClick={() => onResumeSession(s.id)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              s.status === "in_progress"
+                                ? "border-amber-400/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                                : "border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                            }`}
+                          >
+                            {s.status === "in_progress" ? (
+                              <>
+                                <Play className="h-3 w-3" />
+                                Resume
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="h-3 w-3" />
+                                Review
+                              </>
+                            )}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

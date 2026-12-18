@@ -55,6 +55,8 @@ export const GenerateAssessmentRequestSchema = z.object({
   topic: z.string().max(200).optional(),
   questionCount: z.number().int().min(1).max(30).default(10),
   difficulty: z.enum(DIFFICULTY_LEVELS).default("medium"),
+  /** Optional time limit in seconds (null/omitted = untimed Tutor Mode) */
+  timeLimitSecs: z.number().int().min(60).max(10800).nullable().optional(),
   /** Optional: pre-existing session to append to (for "continue" flow) */
   sessionId: z.string().uuid().optional(),
 });
@@ -115,6 +117,7 @@ export const SubmitAnswerRequestSchema = z.object({
   questionNumber: z.number().int().min(1),
   userAnswer: z.string().nullable(),
   timeSpentSecs: z.number().int().min(0).default(0),
+  sessionElapsedSecs: z.number().int().min(0).optional(),
 });
 
 export type SubmitAnswerRequest = z.infer<typeof SubmitAnswerRequestSchema>;
@@ -199,6 +202,30 @@ export type SessionAnalytics = {
   wrong: number;
   skipped: number;
   accuracyPct: number;
+};
+
+export type TopicAnalytics = {
+  subjectTag: string;
+  topicTag: string;
+  totalQuestions: number;
+  correct: number;
+  wrong: number;
+  skipped: number;
+  accuracyPct: number;
+  avgTimeSpentSecs: number;
+};
+
+export type ScholarDrillPrefill = {
+  examType?: ExamCategory;
+  subject: string;
+  topic?: string;
+  difficulty?: DifficultyLevel;
+  reason?: string;
+};
+
+export type ScholarSessionDetailResponse = {
+  session: ScholarMockSession;
+  questions: ScholarQuestionLog[];
 };
 
 export type PerformanceTrend = {

@@ -13,6 +13,7 @@ import { getSession } from "@/lib/auth";
 import { EXAM_CATEGORIES, type ExamCategory } from "@/lib/scholar/types";
 import {
   getWeakSubjects,
+  getWeakTopics,
   getPerformanceTrend,
   getUserSessions,
 } from "@/lib/scholar/db";
@@ -47,11 +48,13 @@ export async function GET(request: Request) {
     }
 
     // ── 3. Fetch analytics data in parallel ────────────────────────────
-    const [weakSubjects, performanceTrend, recentSessions] = await Promise.all([
-      getWeakSubjects(session.userId, examType, 15),
-      getPerformanceTrend(session.userId, examType, 20),
-      getUserSessions(session.userId, examType, 10),
-    ]);
+    const [weakSubjects, weakTopics, performanceTrend, recentSessions] =
+      await Promise.all([
+        getWeakSubjects(session.userId, examType, 15),
+        getWeakTopics(session.userId, examType, 8),
+        getPerformanceTrend(session.userId, examType, 20),
+        getUserSessions(session.userId, examType, 10),
+      ]);
 
     // ── 4. Compute summary stats ───────────────────────────────────────
     const completedSessions = recentSessions.filter(
@@ -88,6 +91,7 @@ export async function GET(request: Request) {
           totalTimeSpentSecs: totalTimeSpent,
         },
         weakSubjects,
+        weakTopics,
         performanceTrend,
         recentSessions,
       },
